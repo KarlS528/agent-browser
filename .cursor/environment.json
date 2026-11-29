@@ -1,0 +1,3 @@
+{
+  "install": "bash -c 'if [ -z \"${KSTACK_READ_TOKEN:-}\" ]; then echo \"warning: KSTACK_READ_TOKEN is unset; skipping K-stack skill load\"; exit 0; fi; set -e; K=\"$HOME/.kstack\"; R=\"$(git rev-parse --show-toplevel)\"; rm -rf \"$K\"; git clone -q --depth 1 --branch main \"https://x-access-token:${KSTACK_READ_TOKEN}@github.com/KarlS528/K-stack.git\" \"$K\"; git -C \"$K\" remote set-url --push origin DISABLED; mkdir -p \"$R/.cursor/skills\"; cp -r \"$K\"/skills/* \"$R/.cursor/skills/\"; grep -qxF .cursor/skills/ \"$R/.git/info/exclude\" 2>/dev/null || echo .cursor/skills/ >> \"$R/.git/info/exclude\"; echo \"K-stack $(git -C \"$K\" rev-parse --short HEAD) loaded\"'"
+}

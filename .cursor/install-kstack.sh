@@ -19,48 +19,83 @@ exclude_line() {
   fi
 }
 
-# sync_skills replaces the checkout's K-stack skills from a local clone.
-# When .cursor/skills is untracked, the whole directory is cleared first so
-# skills removed upstream do not linger. When the repository tracks anything
-# there, each skill directory from the source replaces the same name, and
-# other tracked skills stay.
+# A skill name is one path segment. Reject blanks, dot names, and slashes so
+# a manifest entry cannot escape .cursor/skills.
+valid_skill_name() {
+  local name="$1"
+  case "${name}" in
+    ""|.*|*/*) return 1 ;;
+  esac
+  return 0
+}
+
+# sync_skills updates K-stack skills without deleting unrelated local skills.
+# .cursor/skills/.kstack-manifest lists the directory names installed last
+# time. This run removes those names and every directory in the new source,
+# copies the source skills, and writes the new manifest.
 sync_skills() {
   local repo="$1"
   local source_skills="$2"
   local skills_dir="${repo}/.cursor/skills"
+  local manifest="${skills_dir}/.kstack-manifest"
   local exclude_file="${repo}/.git/info/exclude"
   local incoming
   local name
-  local -a copied_names=()
+  local -a old_names=()
+  local -a new_names=()
+  local -A remove_set=()
 
   mkdir -p "${skills_dir}"
   mkdir -p "${repo}/.git/info"
 
-  if [ -n "$(git -C "${repo}" ls-files -- .cursor/skills)" ]; then
+  if [ -f "${manifest}" ]; then
+    while IFS= read -r name || [ -n "${name}" ]; do
+      if valid_skill_name "${name}"; then
+        old_names+=("${name}")
+      fi
+    done < "${manifest}"
+  fi
+
+  if [ -d "${source_skills}" ]; then
     shopt -s nullglob
     for incoming in "${source_skills}"/*; do
       if [ ! -d "${incoming}" ]; then
         continue
       fi
       name="$(basename "${incoming}")"
-      rm -rf "${skills_dir}/${name}"
-      cp -a "${incoming}" "${skills_dir}/"
-      copied_names+=("${name}")
+      if valid_skill_name "${name}"; then
+        new_names+=("${name}")
+      fi
     done
     shopt -u nullglob
-
-    if [ "${#copied_names[@]}" -gt 0 ]; then
-      for name in "${copied_names[@]}"; do
-        exclude_line "${exclude_file}" ".cursor/skills/${name}/"
-      done
-    fi
-  else
-    rm -rf "${skills_dir}"
-    mkdir -p "${skills_dir}"
-    # Copy every K-stack skill, including kstack-designproduction.
-    cp -a "${source_skills}/." "${skills_dir}/"
-    exclude_line "${exclude_file}" ".cursor/skills/"
   fi
+
+  if [ "${#old_names[@]}" -gt 0 ]; then
+    for name in "${old_names[@]}"; do
+      remove_set["${name}"]=1
+    done
+  fi
+  if [ "${#new_names[@]}" -gt 0 ]; then
+    for name in "${new_names[@]}"; do
+      remove_set["${name}"]=1
+    done
+  fi
+  for name in "${!remove_set[@]}"; do
+    rm -rf "${skills_dir:?}/${name}"
+  done
+
+  if [ "${#new_names[@]}" -gt 0 ]; then
+    for name in "${new_names[@]}"; do
+      cp -a "${source_skills}/${name}" "${skills_dir}/"
+    done
+    printf '%s\n' "${new_names[@]}" | LC_ALL=C sort > "${manifest}"
+    for name in "${new_names[@]}"; do
+      exclude_line "${exclude_file}" ".cursor/skills/${name}/"
+    done
+  else
+    : > "${manifest}"
+  fi
+  exclude_line "${exclude_file}" ".cursor/skills/.kstack-manifest"
 }
 
 load_kstack() {

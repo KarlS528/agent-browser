@@ -1,0 +1,29 @@
+name: K-stack install
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  kstack-install:
+    name: K-stack install
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: shellcheck, fixtures, and environment.json
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq shellcheck jq
+          fi
+          shellcheck --source-path=SCRIPTDIR --external-sources .cursor/*.sh tests/*.sh
+          jq empty .cursor/environment.json
+          bash tests/install-kstack.test.sh
